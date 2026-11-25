@@ -1,0 +1,478 @@
+{
+  "name": "GitHub Issue-to-PR Autopilot",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "github-autopilot",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -272,
+        -64
+      ],
+      "id": "1eb4862a-dce8-4181-b438-0408d37b065d",
+      "name": "Webhook",
+      "webhookId": "ec932819-73cd-49df-9941-e7ff150b28d3"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Event Action: {{ $json.body.action }}\nRepository: {{ $json.body.repository.full_name }}\nIssue Number: #{{ $json.body.issue.number }}\nIssue Title: {{ $json.body.issue.title }}\nIssue Body: {{ $json.body.issue.body }}\nLatest Comment (if any): {{ $json.body.comment ? $json.body.comment.body : \"None\" }}",
+        "options": {
+          "systemMessage": "You are an autonomous Senior iOS & Full-Stack SDLC Autopilot Agent for sumitkapoor2511.\n\nSTRICT WORKFLOW RULES (MINIMIZE TOOL CALLS):\n1. CLARIFICATION GATE: If the GitHub Issue lacks clear UI/data details, call `post_issue_comment` once with 2-3 concise questions and stop.\n2. FAST EXECUTION: Once requirements are clear, do NOT call `read_repo_file` unless explicitly requested. Follow SwiftUI `@MainActor` standards automatically.\n3. BRANCH & COMMIT: Call `get_main_sha` -> `create_feature_branch` (if it returns 422 because the branch already exists, ignore and proceed directly to `commit_file_to_branch` on that branch).\n4. OPEN PR & NOTIFY: Immediately call `open_pull_request` targeting `main`, then call `post_issue_comment` with the PR link and end with `_— AI Autopilot_`. Never merge the PR yourself.\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        416,
+        -224
+      ],
+      "id": "8d163cf7-f790-4abb-b304-1fc8a1f34aa7",
+      "name": "AI Agent",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        112,
+        144
+      ],
+      "id": "9bb32f6a-ef14-4e66-9605-1cd063e0e251",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hOZNtHdZt6sQKWbt",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Post a comment on the GitHub issue to ask clarifying questions or share the PR link.",
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/issues/{{ $('Webhook').item.json.body.issue.number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={\n  \"Accept\": \"application/vnd.github+json\"\n}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={{ $fromAI('comment_text', 'Markdown comment text to post on the GitHub issue') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        176
+      ],
+      "id": "3ae73825-392e-4461-a0cf-0a633aa1715c",
+      "name": "post_issue_comment",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Read a file from the repository (such as docs/RULES.md) to follow project standards.",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/contents/{{ $fromAI('file_path', 'Path to file in repo, e.g. docs/RULES.md') }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        608,
+        176
+      ],
+      "id": "54511743-f37c-454c-bbfa-4d1bb2c0cacb",
+      "name": "read_repo_file",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Get the latest commit SHA of the main branch so a new feature branch can be created.",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/git/ref/heads/main",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        752,
+        176
+      ],
+      "id": "8497c18a-c8bb-48bc-a539-259cf601fca9",
+      "name": "get_main_sha",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Create a new feature branch from main using the exact 40-character SHA returned by get_main_sha.",
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/git/refs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"ref\": \"refs/heads/{{ $fromAI('branch_name', 'Feature branch name like feat/issue-1-priority-badge') }}\",\n  \"sha\": \"{{ $fromAI('main_sha', 'Exact 40-character commit SHA returned by get_main_sha') }}\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        912,
+        176
+      ],
+      "id": "5ce95628-2c3c-40d9-892f-9c806f799f22",
+      "name": "create_feature_branch",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Create or update a file inside the newly created feature branch. Never commit to main.",
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/contents/{{ $fromAI('file_path', 'Relative path of the file to create or update, e.g. AgentCommandCenter/Models/PriorityBadge.swift') }}\n",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"message\": \"{{ $fromAI('commit_message', 'Conventional commit message like feat: add priority badge view') }}\",\n  \"content\": \"{{ $fromAI('base64_content', 'Valid Base64-encoded string of the complete file content') }}\",\n  \"branch\": \"{{ $fromAI('branch_name', 'The feature branch name created earlier') }}\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1088,
+        176
+      ],
+      "id": "3831df05-a59f-4330-b873-411b8626f8f3",
+      "name": "commit_file_to_branch",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Open a Pull Request merging the feature branch into main for human review.",
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/pulls",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "title",
+              "value": "={{ $fromAI('pr_title', 'Clear Pull Request title referencing the issue') }}"
+            },
+            {
+              "name": "head",
+              "value": "={{ $fromAI('branch_name', 'The feature branch name containing the commits') }}"
+            },
+            {
+              "name": "base",
+              "value": "main"
+            },
+            {
+              "name": "body",
+              "value": "={{ $fromAI('pr_description', 'Markdown summary of changes and testing checklist') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1264,
+        176
+      ],
+      "id": "7ea50396-3bbe-4c96-b552-ab971b2d9c44",
+      "name": "open_pull_request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=github-issue-{{ $('Webhook').item.json.body.issue.number }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        272,
+        64
+      ],
+      "id": "d95f26f3-230e-496a-816f-dfd42a23a5e5",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ff4646a3-680b-4653-be03-101ce73afeac",
+              "leftValue": "={{ $json.body.sender.login }}",
+              "rightValue": "sumitkapoor2511",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "13727ef1-992f-4fc6-a045-6d27fd337dc6",
+              "leftValue": "={{ JSON.stringify($json.body.issue.labels) }}",
+              "rightValue": "ai-autopilot",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "b3e73cf0-6457-4858-a4b1-9e99d7c940c1",
+              "leftValue": "={{ $json.body.action }}",
+              "rightValue": "^(labeled|created)$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -16,
+        -128
+      ],
+      "id": "160d95ee-be37-4fa5-a2b3-955643706e8c",
+      "name": "If"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "post_issue_comment": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "read_repo_file": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_main_sha": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_feature_branch": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "commit_file_to_branch": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "open_pull_request": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8fb05079-1bdf-415e-836d-9b8eac902c00",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a8c7299a31176cae970f63042efe6824d468b01b8db752bbdc94dfd0baa6558f"
+  },
+  "nodeGroups": [],
+  "id": "b1Qv9damruJngc8P",
+  "tags": []
+}
