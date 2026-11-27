@@ -31,7 +31,10 @@ An enterprise-grade automation ecosystem built with **FastAPI**, **PostgreSQL**,
 #### 1. Autonomous CRUD Agent Pipeline (n8n + Google Gemini)
 ![n8n Autonomous CRUD Agent](docs/screenshots/n8n-workflow.png)
 
-#### 2. FastAPI Secured Gateway & Full-CRUD Endpoints
+#### 2. GitHub Issue-to-PR SDLC Autopilot (n8n + Google Gemini)
+![GitHub Issue-to-PR Autopilot](docs/screenshots/github-issue-to-pr-autopilot.png)
+
+#### 3. FastAPI Secured Gateway & Full-CRUD Endpoints
 
 | OAuth2 JWT Authentication & Health | Automation Engine (Full CRUD Routes) |
 | :---: | :---: |
@@ -50,6 +53,15 @@ The n8n and Google Gemini agent manages database tasks safely through multi-turn
 * **Read (`GET /api/v1/tasks`):** Queries, filters, counts, and summarizes queued tasks in real time.
 * **Update (`PATCH /api/v1/tasks/{task_id}`):** Chains `list_tasks` with `update_task` to resolve task IDs by name and update task status or priority.
 * **Delete (`DELETE /api/v1/tasks/{task_id}`):** Looks up exact task IDs before safely removing records from PostgreSQL.
+
+## GitHub Issue-to-PR SDLC Autopilot (`n8n_workflows/GitHub Issue-to-PR Autopilot.json`)
+
+An event-driven autonomous software engineering agent that turns GitHub Issues into reviewed Pull Requests while enforcing human-in-the-loop checkpoints:
+
+* **Security & Anti-Loop Gate:** Validates incoming GitHub webhooks by repository owner (`sumitkapoor2511`), an opt-in `ai-autopilot` label, and an automated comment signature filter (`Automated by AI Autopilot`) to prevent unauthorized triggers and recursive webhook loops.
+* **Clarification Before Coding:** Evaluates new issues using stateful session memory (`github-issue-<number>`) and pauses to post 2–3 targeted engineering questions in the issue comments whenever acceptance criteria are ambiguous.
+* **Repository-Aware Execution:** Reads project standards (`docs/RULES.md`), fetches the latest `main` commit SHA, creates an isolated feature branch (`feat/issue-<number>-*`), and commits generated code strictly within that branch.
+* **Automated Pull Request & Human Merge Gate:** Opens a Pull Request targeting `main` and posts the PR link back onto the GitHub Issue—leaving final diff inspection and merge approval to a human engineer.
 
 ## Repository Structure
 
