@@ -194,8 +194,22 @@
           ]
         },
         "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"message\": \"{{ $fromAI('commit_message', 'Conventional commit message like feat: add priority badge view') }}\",\n  \"content\": \"{{ $fromAI('base64_content', 'Valid Base64-encoded string of the complete file content') }}\",\n  \"branch\": \"{{ $fromAI('branch_name', 'The feature branch name created earlier') }}\"\n}\n",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ $fromAI('commit_message', 'Conventional commit message like feat: add priority badge view') }}"
+            },
+            {
+              "name": "content",
+              "value": "={{ Buffer.from($fromAI('file_content', 'Complete raw valid Swift source code to commit')).toString('base64') }}"
+            },
+            {
+              "name": "branch",
+              "value": "={{ $fromAI('branch_name', 'The feature branch name created earlier') }}"
+            }
+          ]
+        },
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequestTool",
@@ -503,7 +517,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "49a245b0-3ace-4528-a40e-840cdb7f0656",
+  "versionId": "a38d7268-fd96-4166-a007-d7150de91992",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "a8c7299a31176cae970f63042efe6824d468b01b8db752bbdc94dfd0baa6558f"
