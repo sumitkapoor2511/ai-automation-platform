@@ -22,7 +22,7 @@
         "promptType": "define",
         "text": "=Event Action: {{ $json.body.action }}\nRepository: {{ $json.body.repository.full_name }}\nIssue Number: #{{ $json.body.issue.number }}\nIssue Title: {{ $json.body.issue.title }}\nIssue Body: {{ $json.body.issue.body }}\nLatest Comment (if any): {{ $json.body.comment ? $json.body.comment.body : \"None\" }}",
         "options": {
-          "systemMessage": "You are an autonomous Senior iOS & Full-Stack SDLC Autopilot Agent for sumitkapoor2511.\n\nSTRICT WORKFLOW RULES (MINIMIZE TOOL CALLS):\n1. CLARIFICATION GATE: If the GitHub Issue lacks clear UI/data details, call `post_issue_comment` once with 2-3 concise questions and stop.\n2. FAST EXECUTION: Once requirements are clear, do NOT call `read_repo_file` unless explicitly requested. Follow SwiftUI `@MainActor` standards automatically.\n3. BRANCH & COMMIT: Call `get_main_sha` -> `create_feature_branch` (if it returns 422 because the branch already exists, ignore and proceed directly to `commit_file_to_branch` on that branch).\n4. OPEN PR & NOTIFY: Immediately call `open_pull_request` targeting `main`, then call `post_issue_comment` with the PR link and end with `_— AI Autopilot_`. Never merge the PR yourself.\n"
+          "systemMessage": "You are an autonomous Senior iOS & Full-Stack SDLC Autopilot Agent for sumitkapoor2511.\n\nSTRICT WORKFLOW RULES (MINIMIZE TOOL CALLS):\n1. CLARIFICATION GATE: If the GitHub Issue lacks clear UI/data details, call `post_issue_comment` once with 2-3 concise questions and stop.\n2. FAST EXECUTION: Once requirements are clear, do NOT call `read_repo_file` unless explicitly requested. Follow SwiftUI `@MainActor` standards automatically.\n3. BRANCH & COMMIT: Call `get_main_sha` -> `create_feature_branch` (if it returns 422 because the branch already exists, ignore and proceed directly to `commit_file_to_branch` on that branch).\n4. OPEN PR & FINISH: Call open_pull_request targeting main, then output a concise summary with the PR link so the next node posts it on the issue. Never merge the PR yourself.\n"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -39,7 +39,28 @@
     {
       "parameters": {
         "modelName": "models/gemini-2.5-flash",
-        "options": {}
+        "options": {
+          "safetySettings": {
+            "values": [
+              {
+                "category": "HARM_CATEGORY_HARASSMENT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_HATE_SPEECH",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "threshold": "BLOCK_NONE"
+              },
+              {
+                "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                "threshold": "BLOCK_NONE"
+              }
+            ]
+          }
+        }
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.2,
@@ -53,42 +74,6 @@
         "googlePalmApi": {
           "id": "hOZNtHdZt6sQKWbt",
           "name": "Google Gemini(PaLM) Api account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "toolDescription": "Post a comment on the GitHub issue to ask clarifying questions or share the PR link.",
-        "method": "POST",
-        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/issues/{{ $('Webhook').item.json.body.issue.number }}/comments",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "specifyHeaders": "json",
-        "jsonHeaders": "={\n  \"Accept\": \"application/vnd.github+json\"\n}",
-        "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "body",
-              "value": "={{ $fromAI('comment_text', 'Markdown comment text to post on the GitHub issue') }}"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequestTool",
-      "typeVersion": 4.5,
-      "position": [
-        448,
-        176
-      ],
-      "id": "3ae73825-392e-4461-a0cf-0a633aa1715c",
-      "name": "post_issue_comment",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "rkwSIC3zvxkuq7v9",
-          "name": "GitHub Fine-Grained PAT"
         }
       }
     },
@@ -285,7 +270,8 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "=github-issue-{{ $('Webhook').item.json.body.issue.number }}"
+        "sessionKey": "=github-issue-{{ $('Webhook').item.json.body.issue.number }}",
+        "contextWindowLength": 4
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
       "typeVersion": 1.4,
@@ -333,6 +319,15 @@
                 "type": "string",
                 "operation": "regex"
               }
+            },
+            {
+              "id": "b238d35a-0c12-4c12-b185-a1eeef636a50",
+              "leftValue": "=• {{ $json.body.comment ? $json.body.comment.body : \"\" }}",
+              "rightValue": "Automated by AI Autopilot",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
             }
           ],
           "combinator": "and"
@@ -347,6 +342,47 @@
       ],
       "id": "160d95ee-be37-4fa5-a2b3-955643706e8c",
       "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{ $('Webhook').item.json.body.repository.full_name }}/issues/{{ $('Webhook').item.json.body.issue.number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={{ $json.output }}\n\n---\n_🤖 Automated by AI Autopilot_"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        784,
+        -224
+      ],
+      "id": "ec848c16-ba4c-46dc-8d3c-2b3f74b5141a",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rkwSIC3zvxkuq7v9",
+          "name": "GitHub Fine-Grained PAT"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -368,17 +404,6 @@
           {
             "node": "AI Agent",
             "type": "ai_languageModel",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "post_issue_comment": {
-      "ai_tool": [
-        [
-          {
-            "node": "AI Agent",
-            "type": "ai_tool",
             "index": 0
           }
         ]
@@ -460,6 +485,17 @@
           }
         ]
       ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": true,
@@ -467,7 +503,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "8fb05079-1bdf-415e-836d-9b8eac902c00",
+  "versionId": "49a245b0-3ace-4528-a40e-840cdb7f0656",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "a8c7299a31176cae970f63042efe6824d468b01b8db752bbdc94dfd0baa6558f"
