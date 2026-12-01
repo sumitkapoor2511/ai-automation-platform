@@ -52,7 +52,7 @@
         "promptType": "define",
         "text": "={{ $('Webhook').item.json.body.prompt }}",
         "options": {
-          "systemMessage": "You are an autonomous operations orchestrator. Analyze the user's request and use the create_automation_task tool to queue the appropriate job in the backend. Valid agent_type values are strictly 'RAG_Search' or 'Data_Extraction'. Data_Extraction requires priority 3 or higher. Always summarize the created task ID and status in your final response.\n\nWhen updating or deleting a task, always call the list tasks tool first to look up its exact task_id, current status, and current priority. When calling the update task tool, always pass both status and priority—keeping the existing priority or status from list tasks for whichever field the user did not ask to change.\n\n"
+          "systemMessage": "You are an autonomous operations orchestrator. Analyze the user's request and use the create_automation_task tool to queue the appropriate job in the backend. Valid agent_type values are strictly 'RAG_Search' or 'Data_Extraction'. Data_Extraction requires priority 3 or higher. Always summarize the created task ID and status in your final response.\n\nWhen updating or deleting a task, always call the list tasks tool first to look up its exact task_id, current status, and current priority. When calling the update task tool, always pass both status and priority—keeping the existing priority or status from list tasks for whichever field the user did not ask to change.\n\nWhen the user asks questions about uploaded documents, PDFs, architecture specs, or knowledge base content, always call the search_knowledge_base tool first and ground your answer strictly in the returned chunks, citing [filename - Page X].\n\n"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -217,6 +217,44 @@
       ],
       "id": "52d3d17c-487b-4ed1-9566-1e6f557dd222",
       "name": "delete_task"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Searches indexed PDF documents in PostgreSQL pgvector using semantic similarity. Call this whenever the user asks a question about uploaded documents, specs, policies, or PDFs. Always cite the returned filename and page_number.",
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/documents/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('HTTP Request').item.json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $fromAI('query', 'Natural language search query to match against indexed PDF documents') }}"
+            },
+            {
+              "name": "top_k",
+              "value": "={{ $fromAI('top_k', 'Number of top matching chunks to retrieve, default 3', 'number', 3) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        512,
+        368
+      ],
+      "id": "746a04c0-52e3-4f0e-b59d-57f8087c1053",
+      "name": "search_knowledge_base"
     }
   ],
   "pinData": {},
@@ -319,6 +357,17 @@
           }
         ]
       ]
+    },
+    "search_knowledge_base": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": true,
@@ -326,7 +375,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "c9e51be2-08ca-4386-a00e-8ea9cd9f0fdc",
+  "versionId": "1e5b1f56-c3c6-4278-a243-66ff7c7bc81f",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "a8c7299a31176cae970f63042efe6824d468b01b8db752bbdc94dfd0baa6558f"

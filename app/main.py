@@ -13,6 +13,23 @@ from app.models.user import User
 from app.schemas.automation import AutomationTaskCreate, AutomationTaskResponse, AutomationTaskUpdate
 from app.schemas.auth import UserCreate, UserResponse, Token
 
+from fastapi import UploadFile, File
+from sqlalchemy import func
+from app.core.rag import extract_pdf_chunks, generate_gemini_embedding
+from app.models.document import DocumentChunk
+from app.schemas.document import (
+    DocumentUploadResponse,
+    DocumentSummary,
+    DocumentSearchRequest,
+    DocumentSearchResult,
+)
+
+from app.core.rag import (
+    extract_pdf_chunks,
+    generate_gemini_embedding,
+    generate_gemini_embeddings_batch,
+)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -185,3 +202,103 @@ async def delete_automation_task(
     session.delete(db_task)
     session.commit()
     return None
+
+# --- PROTECTED RAG KNOWLEDGE BASE ENDPOINTS ---
+
+@app.post("/api/v1/documents/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_201_CREATED, tags=["Knowledge Base (RAG)"])
+async def upload_pdf_document(
+    file: UploadFile = File(...),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF files (.pdf) are supported.",
+        )
+
+    pdf_bytes = await file.read()
+    chunks = extract_pdf_chunks(pdf_bytes)
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No extractable text found in the uploaded PDF.",
+        )
+
+    # Remove previous version of same filename if re-uploaded
+    existing = session.exec(
+        select(DocumentChunk).where(DocumentChunk.filename == file.filename)
+    ).all()
+    for row in existing:
+        session.delete(row)
+
+    embeddings = await generate_gemini_embeddings_batch([c[2] for c in chunks])
+    pages_seen = set()
+    for (page_num, chunk_idx, text_chunk), embedding in zip(chunks, embeddings):
+        pages_seen.add(page_num)
+        session.add(
+            DocumentChunk(
+                filename=file.filename,
+                page_number=page_num,
+                chunk_index=chunk_idx,
+                content=text_chunk,
+                embedding=embedding,
+            )
+        )
+
+    session.commit()
+    return {
+        "filename": file.filename,
+        "pages_processed": len(pages_seen),
+        "chunks_indexed": len(chunks),
+        "message": f"Successfully indexed {len(chunks)} chunks into pgvector.",
+    }
+
+
+@app.get("/api/v1/documents", response_model=List[DocumentSummary], tags=["Knowledge Base (RAG)"])
+async def list_indexed_documents(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    stmt = (
+        select(
+            DocumentChunk.filename,
+            func.count(DocumentChunk.id).label("chunk_count"),
+            func.max(DocumentChunk.created_at).label("uploaded_at"),
+        )
+        .group_by(DocumentChunk.filename)
+        .order_by(func.max(DocumentChunk.created_at).desc())
+    )
+    rows = session.exec(stmt).all()
+    return [
+        {"filename": r[0], "chunk_count": r[1], "uploaded_at": r[2]}
+        for r in rows
+    ]
+
+
+@app.post("/api/v1/documents/search", response_model=List[DocumentSearchResult], tags=["Knowledge Base (RAG)"])
+async def search_knowledge_base(
+    search_in: DocumentSearchRequest,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    query_vector = await generate_gemini_embedding(search_in.query)
+    distance_expr = DocumentChunk.embedding.cosine_distance(query_vector)
+
+    stmt = (
+        select(DocumentChunk, distance_expr.label("distance"))
+        .order_by(distance_expr)
+        .limit(search_in.top_k)
+    )
+    matches = session.exec(stmt).all()
+
+    return [
+        {
+            "filename": chunk.filename,
+            "page_number": chunk.page_number,
+            "chunk_index": chunk.chunk_index,
+            "similarity_score": round(max(0.0, 1.0 - float(distance)), 4),
+            "content": chunk.content,
+        }
+        for chunk, distance in matches
+    ]
