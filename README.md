@@ -110,4 +110,4 @@ ai-automation-platform/
 
 This backend ecosystem pairs with a native **SwiftUI iOS Command Center** featuring iOS Keychain JWT persistence, real-time PostgreSQL task sync, mobile `pgvector` PDF ingestion, and conversational control over the n8n + Gemini AI Agent:
 
-📱 **iOS Repository:** [ai-agent-command-center-ios](https://github.com)
+📱 **iOS Repository:** [ai-agent-command-center-ios](https://github.com/sumitkapoor2511/ai-agent-command-center-ios)
