@@ -1,34 +1,38 @@
 # AI-Native Full-Stack & Autonomous Agent Platform
 
-An enterprise-grade automation ecosystem built with **FastAPI**, **PostgreSQL**, **n8n AI Agents (Google Gemini)**, and **Nginx Reverse Proxy**, orchestrated via **Docker Compose**.
+An enterprise-grade automation ecosystem built with **FastAPI**, **PostgreSQL (`pgvector`)**, **n8n AI Agents (Google Gemini)**, and **Nginx Reverse Proxy**, orchestrated via **Docker Compose**.
 
 ## System Architecture
 
 ```text
 +-------------------+       HTTPS / HTTP (Port 80)       +------------------------+
+
 |  SwiftUI iOS App  | ---------------------------------> |  Nginx Reverse Proxy   |
 | (Command Center)  |                                    |     (nginx:alpine)     |
 +-------------------+                                    +------------------------+
+
                                                               |              |
                                  /api/v1/*                    |              |  /webhook/*
                      +----------------------------------------+              +--------------------+
                      v                                                                            v
 +----------------------------------------+                                    +------------------------------------+
-|           FastAPI Gateway              | <---- HTTP Tool Calling (CRUD) --- |       n8n Agent Orchestrator       |
+
+|           FastAPI Gateway              | <--- HTTP Tool Calling (CRUD/RAG) -|       n8n Agent Orchestrator       |
 |   (Python + SQLModel + OAuth2 JWT)     |                                    |  (Google Gemini + Window Memory)   |
 +----------------------------------------+                                    +------------------------------------+
                      |
-                     | Async SQL / ORM
+                     | SQL / Cosine Vector (<=>)
                      v
 +----------------------------------------+
-|          PostgreSQL Database           |
-|         (postgres:16-alpine)           |
+
+|    PostgreSQL + pgvector Database      |
+|        (pgvector/pgvector:pg16)        |
 +----------------------------------------+
 ```
 
 ### Visual Architecture & Gateway Preview
 
-#### 1. Autonomous CRUD Agent Pipeline (n8n + Google Gemini)
+#### 1. Autonomous CRUD & RAG Agent Pipeline (n8n + Google Gemini)
 ![n8n Autonomous CRUD Agent](docs/screenshots/n8n-workflow.png)
 
 #### 2. GitHub Issue-to-PR SDLC Autopilot (n8n + Google Gemini)
@@ -39,10 +43,11 @@ An enterprise-grade automation ecosystem built with **FastAPI**, **PostgreSQL**,
 | OAuth2 JWT Authentication & Health | Automation Engine (Full CRUD Routes) |
 | :---: | :---: |
 | <img src="docs/screenshots/fastapi-auth-gateway.png" width="420"> | <img src="docs/screenshots/fastapi-crud-endpoints.png" width="420"> |
+
 ### Core Components
 * **Gateway (`nginx:alpine`):** Routes `/api/*` traffic to FastAPI and `/webhook/*` requests to n8n on Port 80.
 * **API Core (`FastAPI + SQLModel`):** Asynchronous REST API with OAuth2 JWT Bearer authentication, OpenAPI/Swagger docs, and Pydantic v2 schema validation.
-* **Persistence (`postgres:16-alpine`):** Relational storage for authenticated users and automation task queues (`RAG_Search` and `Data_Extraction`).
+* **Persistence (`pgvector/pgvector:pg16`):** Unified relational and vector storage for authenticated users, automation task queues (`RAG_Search` and `Data_Extraction`), and `768`-dimensional document embeddings.
 * **Agentic Orchestrator (`n8n` + Google Gemini):** Stateful webhook-driven AI agent utilizing window buffer session memory (`sessionId`) and dynamic HTTP tool-calling into FastAPI.
 
 ## Autonomous Agent Capabilities (Full CRUD)
@@ -63,17 +68,26 @@ An event-driven autonomous software engineering agent that turns GitHub Issues i
 * **Repository-Aware Execution:** Reads project standards (`docs/RULES.md`), fetches the latest `main` commit SHA, creates an isolated feature branch (`feat/issue-<number>-*`), and commits generated code strictly within that branch.
 * **Automated Pull Request & Human Merge Gate:** Opens a Pull Request targeting `main` and posts the PR link back onto the GitHub Issue—leaving final diff inspection and merge approval to a human engineer.
 
+## 🧠 Enterprise `pgvector` RAG PDF Knowledge Engine
+
+In addition to task orchestration and autonomous GitHub PR generation, this platform includes a **100% self-hosted Retrieval-Augmented Generation (RAG) pipeline** powered by **PostgreSQL `pgvector`**, **FastAPI**, **Google Gemini (`gemini-embedding-001`)**, and **n8n**:
+
+* **Unified Relational + Vector Storage (`pgvector/pgvector:pg16`):** Stores structured tasks, users, and L2-normalized `768`-dimensional document embeddings (`document_chunks`) in a single PostgreSQL instance.
+* **Batch PDF Ingestion (`POST /api/v1/documents/upload`):** Parses multi-page PDFs (`pypdf`), splits content into overlapping chunks (`1200` chars / `200` overlap), and embeds up to 100 chunks per HTTP call via Gemini `batchEmbedContents`.
+* **Cosine Similarity Search (`POST /api/v1/documents/search`):** Performs `<=>` vector distance queries to retrieve the top matching document passages with exact filenames, page numbers, and similarity scores.
+* **Grounded n8n Agent Tool (`search_knowledge_base`):** Equips the autonomous n8n AI Agent to query indexed PDFs before answering technical questions and cite exact `[filename - Page X]` sources.
+
 ## Repository Structure
 
 ```text
 ai-automation-platform/
-├── app/                   # FastAPI application, models, routers, and JWT auth
-├── n8n_workflows/         # Exported n8n AI Agent workflow JSON (full CRUD tools)
+├── app/                   # FastAPI application, SQLModel schemas, pgvector RAG service, and JWT auth
+├── n8n_workflows/         # Exported n8n AI Agent workflows (CRUD, RAG Knowledge Base, GitHub PR Autopilot)
 ├── nginx/                 # Nginx reverse proxy routing configuration
-├── .env.example           # Environment variables template
-├── docker-compose.yml     # Multi-container orchestration (FastAPI, Postgres, n8n, Nginx)
+├── .env.example           # Environment variables template (PostgreSQL, JWT, Gemini API key)
+├── docker-compose.yml     # Multi-container orchestration (FastAPI, pgvector Postgres, n8n, Nginx)
 ├── Dockerfile             # FastAPI container build instructions
-├── requirements.txt       # Python dependencies
+├── requirements.txt       # Python dependencies (FastAPI, SQLModel, pgvector, pypdf, httpx)
 └── start-dev.sh           # One-click startup and health-check script for macOS
 ```
 
@@ -90,10 +104,10 @@ ai-automation-platform/
    *(On macOS, you can also run `./start-dev.sh` to automatically start Docker Desktop, verify service health, and open both dashboards.)*
 3. **Access Services:**
    * **FastAPI Swagger UI:** `http://localhost/docs`
-   * **n8n Agent Orchestrator:** `http://localhost:5678` (import the workflow JSON from `n8n_workflows/`, attach your Google Gemini API key, and toggle the workflow **Active**).
+   * **n8n Agent Orchestrator:** `http://localhost:5678` (import the workflow JSONs from `n8n_workflows/`, attach your Google Gemini API key, and toggle the workflows **Active**).
 
 ## Native iOS Client
 
-This backend ecosystem pairs with a native **SwiftUI iOS Command Center** featuring iOS Keychain JWT persistence, real-time PostgreSQL task sync, and conversational control over the n8n + Gemini AI Agent:
+This backend ecosystem pairs with a native **SwiftUI iOS Command Center** featuring iOS Keychain JWT persistence, real-time PostgreSQL task sync, mobile `pgvector` PDF ingestion, and conversational control over the n8n + Gemini AI Agent:
 
-📱 **iOS Repository:** [ai-agent-command-center-ios](https://github.com/sumitkapoor2511/ai-agent-command-center-ios)
+📱 **iOS Repository:** [ai-agent-command-center-ios](https://github.com)
